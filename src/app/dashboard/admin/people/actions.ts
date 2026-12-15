@@ -3,24 +3,13 @@
 import { and, eq, ne } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
-import { accounts, users } from "@/lib/db/schema";
+import { users } from "@/lib/db/schema";
 import { requireAdmin } from "@/lib/session";
 import { slugify } from "@/lib/utils";
 
-/** A public handle for a new author: their GitHub username, or one from their name. */
+/** A public handle for a new author: made from their name. */
 async function pickHandle(userId: string, name: string): Promise<string> {
-  const [github] = await db
-    .select({ accountId: accounts.accountId })
-    .from(accounts)
-    .where(and(eq(accounts.userId, userId), eq(accounts.providerId, "github")));
-
-  let handle = slugify(name).slice(0, 40) || "author";
-  if (github) {
-    const response = await fetch(`https://api.github.com/user/${github.accountId}`).catch(() => null);
-    const profile = response?.ok ? await response.json() : null;
-    if (typeof profile?.login === "string") handle = profile.login;
-  }
-
+  const handle = slugify(name).slice(0, 40) || "author";
   const [taken] = await db
     .select({ id: users.id })
     .from(users)

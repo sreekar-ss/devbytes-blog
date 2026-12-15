@@ -10,7 +10,6 @@ export const metadata = { title: "Your account", robots: { index: false } };
 
 const methodNames: Record<string, string> = {
   credential: "Email and password",
-  github: "GitHub",
   google: "Google",
 };
 
@@ -58,7 +57,7 @@ export default async function AccountPage() {
         <div>
           <p className="text-sm font-medium">Sign-in methods</p>
           <p className="text-[var(--muted)]">
-            {linked.map((a) => methodNames[a.providerId] ?? a.providerId).join(", ")}
+            {linked.flatMap((a) => methodNames[a.providerId] ?? []).join(", ") || "None yet"}
           </p>
         </div>
       </div>
