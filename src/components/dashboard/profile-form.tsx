@@ -48,6 +48,7 @@ export function ProfileForm({ user }: ProfileFormProps) {
                 {image ? (
                     <Image
                         src={image}
+                        unoptimized
                         alt={name}
                         width={64}
                         height={64}

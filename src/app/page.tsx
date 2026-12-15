@@ -147,7 +147,7 @@ export default async function HomePage() {
               </p>
             </div>
           </div>
-          <div className="grid gap-6">
+          <div className="grid grid-cols-1 gap-6">
             {featuredPosts.map((item) => (
               <PostCard key={item.post.id} {...item} featured />
             ))}
@@ -174,7 +174,7 @@ export default async function HomePage() {
               View all <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           </div>
-          <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {nonFeatured.slice(0, 6).map((item) => (
               <PostCard key={item.post.id} {...item} />
             ))}
