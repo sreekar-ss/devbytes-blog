@@ -46,16 +46,21 @@ export function getExcerpt(content: string, maxLength: number = 160): string {
   return plain.substring(0, maxLength).replace(/\s+\S*$/, "") + "...";
 }
 
+/**
+ * The site's one official address. thevector.dev redirects here, so every link we
+ * publish uses it: search engines otherwise see two sites.
+ */
+const SITE_URL = "https://www.thevector.dev";
+
 export function absoluteUrl(path: string): string {
-  const base =
-    process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
-  return `${base}${path}`;
+  return path === "/" ? SITE_URL : `${SITE_URL}${path}`;
 }
 
 export const siteConfig = {
-  name: process.env.NEXT_PUBLIC_SITE_NAME || "The Vector",
-  description:
+  name: (process.env.NEXT_PUBLIC_SITE_NAME || "The Vector").trim(),
+  description: (
     process.env.NEXT_PUBLIC_SITE_DESCRIPTION ||
-    "Architecture over syntax. A personal archive on architectural intent and human direction in the age of AI.",
-  url: process.env.NEXT_PUBLIC_SITE_URL || "https://thevector.dev",
+    "Architecture over syntax. A personal archive on architectural intent and human direction in the age of AI."
+  ).trim(),
+  url: SITE_URL,
 };

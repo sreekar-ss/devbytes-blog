@@ -2,12 +2,14 @@ import { Suspense } from "react";
 import { PostCard } from "@/components/blog/post-card";
 import { getPublishedPosts, getAllTags } from "@/lib/queries";
 import { BlogFilters } from "@/components/blog/blog-filters";
-import { siteConfig } from "@/lib/utils";
+import { pageMetadata } from "@/lib/seo";
 
-export const metadata = {
+export const metadata = pageMetadata({
   title: "Blog",
-  description: `Browse all entries on ${siteConfig.name}.`,
-};
+  description:
+    "Articles on AI, software engineering, data and security, written by working engineers.",
+  path: "/blog",
+});
 
 export default async function BlogPage({
   searchParams,

@@ -3,6 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { Calendar, Clock, ArrowLeft, User } from "lucide-react";
 import { getPostBySlug, getPublishedPosts } from "@/lib/queries";
+import { pageMetadata } from "@/lib/seo";
 import { renderMDX, extractHeadings } from "@/lib/mdx";
 import { formatDate, absoluteUrl, siteConfig } from "@/lib/utils";
 import { DifficultyBadge } from "@/components/blog/difficulty-badge";
@@ -16,33 +17,31 @@ type Props = {
   params: Promise<{ slug: string }>;
 };
 
+/** The cover image, or a generated picture of the title. */
+const postImage = (post: { slug: string; coverImage: string | null }) =>
+  post.coverImage || absoluteUrl(`/blog/${post.slug}/share-image`);
+
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const data = await getPostBySlug(slug);
-  if (!data) return {};
+  if (!data?.post.published) return {};
 
   const { post, author } = data;
-  // Link previews on LinkedIn, X and others. Relative paths resolve to the site URL.
-  const images = post.coverImage ? [post.coverImage] : undefined;
-
-  return {
+  const page = pageMetadata({
     title: post.title,
     description: post.excerpt,
+    path: `/blog/${post.slug}`,
+    image: postImage(post),
+  });
+  return {
+    ...page,
     authors: [{ name: author.name }],
     openGraph: {
-      title: post.title,
-      description: post.excerpt,
+      ...page.openGraph,
       type: "article",
       publishedTime: post.publishedAt?.toISOString(),
+      modifiedTime: post.updatedAt.toISOString(),
       authors: [author.name],
-      url: absoluteUrl(`/blog/${post.slug}`),
-      images,
-    },
-    twitter: {
-      card: "summary_large_image",
-      title: post.title,
-      description: post.excerpt,
-      images,
     },
   };
 }
@@ -67,9 +66,11 @@ export default async function BlogPostPage({ params }: Props) {
   // JSON-LD structured data
   const jsonLd = {
     "@context": "https://schema.org",
-    "@type": "Article",
+    "@type": "BlogPosting",
     headline: post.title,
     description: post.excerpt,
+    image: postImage(post),
+    mainEntityOfPage: absoluteUrl(`/blog/${post.slug}`),
     author: {
       "@type": "Person",
       name: author.name,
@@ -97,7 +98,10 @@ export default async function BlogPostPage({ params }: Props) {
       {/* JSON-LD */}
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{
+          // Keeps a "</script>" inside a title from ending the tag early
+          __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c"),
+        }}
       />
 
       <article className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-12">

@@ -3,6 +3,7 @@ import Image from "next/image";
 import { Github, User } from "lucide-react";
 import { getAuthorByUsername, getPostsByAuthor, hasGithubHandle } from "@/lib/queries";
 import { PostCard } from "@/components/blog/post-card";
+import { pageMetadata } from "@/lib/seo";
 import { siteConfig } from "@/lib/utils";
 import type { Metadata } from "next";
 
@@ -15,10 +16,11 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const author = await getAuthorByUsername(username);
   if (!author) return {};
 
-  return {
+  return pageMetadata({
     title: `${author.name} - Author`,
     description: author.bio || `Posts by ${author.name} on ${siteConfig.name}.`,
-  };
+    path: `/authors/${author.githubUsername}`,
+  });
 }
 
 export default async function AuthorPage({ params }: Props) {
