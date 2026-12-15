@@ -1,7 +1,7 @@
 import { randomBytes } from "crypto";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { and, eq, inArray, notExists, sql } from "drizzle-orm";
+import { and, eq, inArray, notExists, notLike, sql } from "drizzle-orm";
 import { db } from "./db";
 import { accounts, rateLimits, sessions, users, verifications } from "./db/schema";
 import { isEmailConfigured, sendActionEmail } from "./email";
@@ -23,8 +23,16 @@ export const signInMethods = {
  * Authors from before reader accounts have a user row but no linked login. The
  * first time one signs in with GitHub, connect them by GitHub username, as the old
  * login did. Afterwards GitHub's permanent account id is used, never the name.
+ *
+ * Anyone can own any GitHub username, so this works only for names listed in
+ * ALLOWED_AUTHORS, and never for the sample accounts that the seed script creates.
  */
 async function connectExistingAuthor(profile: { id: string | number; login: string }) {
+  const invited = (process.env.ALLOWED_AUTHORS ?? "")
+    .split(",")
+    .map((name) => name.trim().toLowerCase());
+  if (!invited.includes(profile.login.toLowerCase())) return;
+
   const [author] = await db
     .select({ id: users.id })
     .from(users)
@@ -32,6 +40,7 @@ async function connectExistingAuthor(profile: { id: string | number; login: stri
       and(
         sql`lower(${users.githubUsername}) = ${profile.login.toLowerCase()}`,
         inArray(users.role, ["author", "admin"]),
+        notLike(users.email, "%@example.com"),
         notExists(
           db
             .select({ one: sql`1` })
