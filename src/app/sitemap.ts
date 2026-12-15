@@ -2,6 +2,9 @@ import type { MetadataRoute } from "next";
 import { getPublishedPosts } from "@/lib/queries";
 import { siteConfig } from "@/lib/utils";
 
+// Rebuilt hourly, so a new post is listed without a new deploy
+export const revalidate = 3600;
+
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const posts = await getPublishedPosts();
 

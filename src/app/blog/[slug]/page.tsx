@@ -22,6 +22,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   if (!data) return {};
 
   const { post, author } = data;
+  // Link previews on LinkedIn, X and others. Relative paths resolve to the site URL.
+  const images = post.coverImage ? [post.coverImage] : undefined;
 
   return {
     title: post.title,
@@ -34,11 +36,13 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       publishedTime: post.publishedAt?.toISOString(),
       authors: [author.name],
       url: absoluteUrl(`/blog/${post.slug}`),
+      images,
     },
     twitter: {
       card: "summary_large_image",
       title: post.title,
       description: post.excerpt,
+      images,
     },
   };
 }
@@ -88,7 +92,7 @@ export default async function BlogPostPage({ params }: Props) {
   return (
     <>
       <ReadingProgress />
-      <ReadingTracker postSlug={post.slug} postId={post.id} />
+      <ReadingTracker postId={post.id} />
 
       {/* JSON-LD */}
       <script
