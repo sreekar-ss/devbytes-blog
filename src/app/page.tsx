@@ -1,7 +1,18 @@
 import Link from "next/link";
 import { ArrowRight, Terminal, Compass, Layers, Cpu, Rss } from "lucide-react";
 import { PostCard } from "@/components/blog/post-card";
+import { pageMetadata } from "@/lib/seo";
+import { siteConfig } from "@/lib/utils";
 import { getFeaturedPosts, getPublishedPosts } from "@/lib/queries";
+
+export const metadata = {
+  ...pageMetadata({
+    title: siteConfig.name,
+    description: siteConfig.description,
+    path: "/",
+  }),
+  title: { absolute: siteConfig.name }, // not "The Vector | The Vector"
+};
 
 export default async function HomePage() {
   const featuredPosts = await getFeaturedPosts();
