@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import Image from "next/image";
 import { Github, User } from "lucide-react";
-import { getAuthorByUsername, getPostsByAuthor, hasGithubProfile } from "@/lib/queries";
+import { getAuthorByUsername, getPostsByAuthor, hasGithubHandle } from "@/lib/queries";
 import { PostCard } from "@/components/blog/post-card";
 import { siteConfig } from "@/lib/utils";
 import type { Metadata } from "next";
@@ -29,10 +29,7 @@ export default async function AuthorPage({ params }: Props) {
     notFound();
   }
 
-  const [posts, isOnGithub] = await Promise.all([
-    getPostsByAuthor(username),
-    hasGithubProfile(author.id),
-  ]);
+  const posts = await getPostsByAuthor(username);
 
   return (
     <div className="max-w-6xl mx-auto px-6 py-12">
@@ -55,7 +52,7 @@ export default async function AuthorPage({ params }: Props) {
           <h1 className="text-2xl md:text-3xl font-bold tracking-tight mb-1">
             {author.name}
           </h1>
-          {isOnGithub && (
+          {hasGithubHandle(author) && (
             <a
               href={`https://github.com/${author.githubUsername}`}
               target="_blank"

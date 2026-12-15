@@ -1,5 +1,5 @@
 import { db } from "./db";
-import { accounts, posts, users, tags, postTags } from "./db/schema";
+import { posts, users, tags, postTags } from "./db/schema";
 import { eq, desc, and, like, inArray } from "drizzle-orm";
 
 export type PostWithAuthor = {
@@ -171,15 +171,12 @@ export async function getAuthorByUsername(githubUsername: string) {
   return author;
 }
 
-/** Whether the author's handle is also their GitHub username. */
-export async function hasGithubProfile(userId: string): Promise<boolean> {
-  const linked = await db
-    .select({ providerId: accounts.providerId })
-    .from(accounts)
-    .where(eq(accounts.userId, userId));
-  // Authors from before reader accounts have no linked login until they sign in again
-  return linked.length === 0 || linked.some((a) => a.providerId === "github");
-}
+// Authors who joined before this date signed in with GitHub, so their handle is their
+// GitHub username. Later handles are made from the person's name.
+const GITHUB_HANDLES_UNTIL = new Date("2026-12-15T15:46:00Z");
+
+export const hasGithubHandle = (author: { createdAt: Date }) =>
+  author.createdAt < GITHUB_HANDLES_UNTIL;
 
 export async function getPostsByAuthorId(
   authorId: string,
