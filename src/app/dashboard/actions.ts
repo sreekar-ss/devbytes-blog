@@ -1,6 +1,6 @@
 "use server";
 
-import { auth } from "@/lib/auth";
+import { requireAuthor } from "@/lib/session";
 import { db } from "@/lib/db";
 import { posts, tags, postTags, users } from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
@@ -19,23 +19,6 @@ type PostFormData = {
   published: boolean;
   featured: boolean;
 };
-
-async function getSessionUser() {
-  const session = await auth();
-  if (!session?.user) throw new Error("Unauthorized");
-
-  const sessionUser = session.user as Record<string, unknown>;
-  const githubUsername = sessionUser.githubUsername as string;
-
-  const dbUsers = await db
-    .select()
-    .from(users)
-    .where(eq(users.githubUsername, githubUsername));
-
-  const dbUser = dbUsers[0];
-  if (!dbUser) throw new Error("User not found");
-  return dbUser;
-}
 
 async function ensureTagsExist(tagNames: string[]): Promise<string[]> {
   const tagIds: string[] = [];
@@ -60,7 +43,7 @@ async function ensureTagsExist(tagNames: string[]): Promise<string[]> {
 }
 
 export async function createPost(data: PostFormData) {
-  const user = await getSessionUser();
+  const user = await requireAuthor();
   const slug = slugify(data.title);
   const readingTime = calculateReadingTime(data.content);
   const postId = randomUUID();
@@ -105,7 +88,7 @@ export async function createPost(data: PostFormData) {
 }
 
 export async function updatePost(postId: string, data: PostFormData) {
-  const user = await getSessionUser();
+  const user = await requireAuthor();
   const readingTime = calculateReadingTime(data.content);
   const now = new Date();
 
@@ -152,7 +135,7 @@ export async function updatePost(postId: string, data: PostFormData) {
 }
 
 export async function deletePost(postId: string) {
-  const user = await getSessionUser();
+  const user = await requireAuthor();
 
   const postResults = await db
     .select()
@@ -176,7 +159,7 @@ export async function updateProfile(data: {
   image?: string;
   bio?: string;
 }) {
-  const user = await getSessionUser();
+  const user = await requireAuthor();
 
   const name = data.name.trim();
   if (!name || name.length > 100) {

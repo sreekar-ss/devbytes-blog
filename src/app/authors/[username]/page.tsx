@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import Image from "next/image";
 import { Github, User } from "lucide-react";
-import { getAuthorByUsername, getPostsByAuthor } from "@/lib/queries";
+import { getAuthorByUsername, getPostsByAuthor, hasGithubProfile } from "@/lib/queries";
 import { PostCard } from "@/components/blog/post-card";
 import { siteConfig } from "@/lib/utils";
 import type { Metadata } from "next";
@@ -29,7 +29,10 @@ export default async function AuthorPage({ params }: Props) {
     notFound();
   }
 
-  const posts = await getPostsByAuthor(username);
+  const [posts, isOnGithub] = await Promise.all([
+    getPostsByAuthor(username),
+    hasGithubProfile(author.id),
+  ]);
 
   return (
     <div className="max-w-6xl mx-auto px-6 py-12">
@@ -52,14 +55,16 @@ export default async function AuthorPage({ params }: Props) {
           <h1 className="text-2xl md:text-3xl font-bold tracking-tight mb-1">
             {author.name}
           </h1>
-          <a
-            href={`https://github.com/${author.githubUsername}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 text-sm text-[var(--muted)] hover:text-[var(--foreground)] transition-colors mb-3"
-          >
-            <Github className="w-4 h-4" />@{author.githubUsername}
-          </a>
+          {isOnGithub && (
+            <a
+              href={`https://github.com/${author.githubUsername}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 text-sm text-[var(--muted)] hover:text-[var(--foreground)] transition-colors mb-3"
+            >
+              <Github className="w-4 h-4" />@{author.githubUsername}
+            </a>
+          )}
           {author.bio && (
             <p className="text-[var(--muted)] max-w-lg">{author.bio}</p>
           )}

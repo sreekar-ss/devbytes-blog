@@ -1,9 +1,9 @@
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
-import { auth } from "@/lib/auth";
+import { requireAuthor } from "@/lib/session";
 import { db } from "@/lib/db";
-import { posts, postTags, tags, users } from "@/lib/db/schema";
+import { posts, postTags, tags } from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
 import { PostEditor } from "@/components/dashboard/post-editor";
 import { updatePost, deletePost } from "../../actions";
@@ -18,19 +18,7 @@ export const metadata = {
 
 export default async function EditPostPage({ params }: Props) {
   const { slug } = await params;
-  const session = await auth();
-  if (!session?.user) redirect("/auth/signin");
-
-  const sessionUser = session.user as Record<string, unknown>;
-  const githubUsername = sessionUser.githubUsername as string;
-
-  const dbUsers = await db
-    .select()
-    .from(users)
-    .where(eq(users.githubUsername, githubUsername));
-
-  const dbUser = dbUsers[0];
-  if (!dbUser) redirect("/auth/signin");
+  const dbUser = await requireAuthor();
 
   const postResults = await db
     .select()

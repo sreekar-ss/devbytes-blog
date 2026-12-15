@@ -4,7 +4,7 @@
 
 import { db } from "@/lib/db";
 import { readingSessions, analyticsEvents, posts, users } from "@/lib/db/schema";
-import { eq, and, avg, countDistinct, desc, isNull, notLike, sql, gte, count, sum } from "drizzle-orm";
+import { eq, and, avg, countDistinct, desc, inArray, isNull, notInArray, notLike, or, sql, gte, count, sum } from "drizzle-orm";
 import { siteConfig } from "@/lib/utils";
 
 /**
@@ -87,16 +87,23 @@ export async function getUserReadingHistory(userId: string, days: number = 30) {
 /**
  * Get admin analytics - site-wide metrics
  *
- * Only blog authors can sign in, so views by signed-in people are left out:
- * otherwise your own visits would count as readers.
+ * Views by signed-in authors are left out, so your own visits don't count as
+ * readers. Views by signed-in readers do count.
  */
 export async function getAdminAnalytics(days: number = 30) {
   const startDate = new Date();
   startDate.setDate(startDate.getDate() - days);
 
+  const authorIds = db
+    .select({ id: users.id })
+    .from(users)
+    .where(inArray(users.role, ["author", "admin"]));
   const inRange = and(
     gte(readingSessions.startedAt, startDate),
-    isNull(readingSessions.userId)
+    or(
+      isNull(readingSessions.userId),
+      notInArray(readingSessions.userId, authorIds)
+    )
   );
   const byReaders = and(inRange, eq(readingSessions.isBot, false));
   const day = sql<string>`date(${readingSessions.startedAt}, 'unixepoch')`;

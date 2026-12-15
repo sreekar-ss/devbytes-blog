@@ -1,8 +1,4 @@
-import { auth } from "@/lib/auth";
-import { redirect } from "next/navigation";
-import { db } from "@/lib/db";
-import { users } from "@/lib/db/schema";
-import { eq } from "drizzle-orm";
+import { requireAuthor } from "@/lib/session";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { ProfileForm } from "@/components/dashboard/profile-form";
@@ -12,19 +8,7 @@ export const metadata = {
 };
 
 export default async function ProfilePage() {
-    const session = await auth();
-    if (!session?.user) redirect("/auth/signin");
-
-    const sessionUser = session.user as Record<string, unknown>;
-    const githubUsername = sessionUser.githubUsername as string;
-
-    const dbUsers = await db
-        .select()
-        .from(users)
-        .where(eq(users.githubUsername, githubUsername));
-
-    const dbUser = dbUsers[0];
-    if (!dbUser) redirect("/auth/signin");
+    const dbUser = await requireAuthor();
 
     return (
         <div className="max-w-2xl mx-auto px-6 py-12">
