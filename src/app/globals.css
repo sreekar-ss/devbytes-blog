@@ -190,6 +190,12 @@ body {
   opacity: 0.8;
 }
 
+/* Headings link to themselves but should still look like headings */
+.prose-content :is(h1, h2, h3, h4, h5, h6) > a {
+  color: inherit;
+  text-decoration: none;
+}
+
 .prose-content ul,
 .prose-content ol {
   margin-bottom: 1.25rem;
@@ -429,8 +435,9 @@ html {
   min-width: 0;
 }
 
+/* Long addresses may wrap anywhere; ordinary words stay whole */
 .prose-content a {
-  word-break: break-all;
+  overflow-wrap: anywhere;
 }
 
 /* Wrap tables in a scrollable container on mobile */

@@ -21,6 +21,7 @@ export function AuthorCard({ author }: AuthorCardProps) {
                 {author.image ? (
                     <Image
                         src={author.image}
+                        unoptimized
                         alt={author.name}
                         width={56}
                         height={56}

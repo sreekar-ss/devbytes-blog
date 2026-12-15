@@ -17,11 +17,13 @@ export function PostCard({
         className={`glass-card p-6 h-full flex flex-col ${featured ? "md:flex-row md:gap-8" : ""
           }`}
       >
-        {/* Cover image for featured posts */}
+        {/* Cover image for featured posts. Authors can paste any image address, and
+            next/image crashes the page on an unlisted site unless `unoptimized`. */}
         {featured && post.coverImage && (
           <div className="md:w-1/3 mb-4 md:mb-0 rounded-lg overflow-hidden bg-[var(--surface)]">
             <Image
               src={post.coverImage}
+              unoptimized
               alt={post.title}
               width={400}
               height={250}
@@ -63,6 +65,7 @@ export function PostCard({
               {author.image ? (
                 <Image
                   src={author.image}
+                  unoptimized
                   alt={author.name}
                   width={20}
                   height={20}

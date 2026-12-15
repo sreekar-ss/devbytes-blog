@@ -143,6 +143,7 @@ export default async function BlogPostPage({ params }: Props) {
               {author.image ? (
                 <Image
                   src={author.image}
+                  unoptimized
                   alt={author.name}
                   width={36}
                   height={36}

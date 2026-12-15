@@ -38,6 +38,7 @@ export default async function AuthorPage({ params }: Props) {
         {author.image ? (
           <Image
             src={author.image}
+            unoptimized
             alt={author.name}
             width={80}
             height={80}
@@ -79,7 +80,7 @@ export default async function AuthorPage({ params }: Props) {
       {posts.length === 0 ? (
         <p className="text-[var(--muted)]">No published posts yet.</p>
       ) : (
-        <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {posts.map((item) => (
             <PostCard key={item.post.id} {...item} />
           ))}
