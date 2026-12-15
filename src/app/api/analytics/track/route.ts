@@ -1,72 +1,80 @@
 import { NextRequest, NextResponse } from "next/server";
+import { and, eq, sql } from "drizzle-orm";
+import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { readingSessions } from "@/lib/db/schema";
+import { posts, readingSessions } from "@/lib/db/schema";
 import { detectBot } from "@/lib/analytics/bot-detection";
 import { getHashedClientIp } from "@/lib/analytics/session";
-import { randomUUID } from "crypto";
+
+const MAX_SECONDS = 6 * 60 * 60;
+
+const isId = (v: unknown): v is string =>
+  typeof v === "string" && v.length > 0 && v.length <= 100;
+
+const clamp = (v: unknown, max: number) =>
+  typeof v === "number" && Number.isFinite(v)
+    ? Math.min(max, Math.max(0, Math.round(v)))
+    : 0;
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
-    
-    const {
-      postId,
-      postSlug,
-      sessionId,
-      userId = null,
-      startedAt,
-      timeSpent,
-      scrollDepth,
-      hasJavaScript = true,
-    } = body;
+    const body = await request.json().catch(() => null);
 
-    // Validate required fields
-    if (!postId || !sessionId || timeSpent === undefined) {
-      return NextResponse.json(
-        { error: "Missing required fields" },
-        { status: 400 }
-      );
+    if (!isId(body?.viewId) || !isId(body.postId) || !isId(body.sessionId)) {
+      return NextResponse.json({ error: "Invalid view" }, { status: 400 });
     }
 
-    // Get user agent and detect bots
+    const [post] = await db
+      .select({ id: posts.id })
+      .from(posts)
+      .where(and(eq(posts.id, body.postId), eq(posts.published, true)));
+    if (!post) {
+      return NextResponse.json({ error: "Post not found" }, { status: 404 });
+    }
+
+    const timeSpent = clamp(body.timeSpent, MAX_SECONDS);
+    const scrollDepth = clamp(body.scrollDepth, 100);
     const userAgent = request.headers.get("user-agent") || "unknown";
-    const botDetection = detectBot(userAgent, {
-      timeSpent,
-      scrollDepth,
-      hasJavaScript,
-    });
+    const { isBot } = detectBot(userAgent, { timeSpent, scrollDepth });
 
-    // Get hashed IP
-    const ipHash = await getHashedClientIp(request.headers);
+    // Taken from the login cookie: an id in the request body could be faked
+    const session = await auth();
+    const now = new Date();
 
-    // Get referrer
-    const referrer = request.headers.get("referer") || null;
+    // One row per view. Later reports of the same view only raise its numbers.
+    await db
+      .insert(readingSessions)
+      .values({
+        id: body.viewId,
+        userId: session?.user?.id ?? null,
+        postId: post.id,
+        sessionId: body.sessionId,
+        startedAt: new Date(now.getTime() - timeSpent * 1000),
+        endedAt: now,
+        timeSpent,
+        scrollDepth,
+        isBot,
+        userAgent: userAgent.slice(0, 500),
+        referrer:
+          typeof body.source === "string" && body.source
+            ? body.source.slice(0, 100)
+            : null,
+        ipHash: await getHashedClientIp(request.headers),
+      })
+      .onConflictDoUpdate({
+        target: readingSessions.id,
+        set: {
+          endedAt: now,
+          timeSpent: sql`max(${readingSessions.timeSpent}, ${timeSpent})`,
+          scrollDepth: sql`max(${readingSessions.scrollDepth}, ${scrollDepth})`,
+        },
+      });
 
-    // Store reading session
-    await db.insert(readingSessions).values({
-      id: randomUUID(),
-      userId,
-      postId,
-      sessionId,
-      startedAt: startedAt ? new Date(startedAt) : new Date(),
-      endedAt: new Date(),
-      timeSpent,
-      scrollDepth: scrollDepth || 0,
-      isBot: botDetection.isBot,
-      userAgent,
-      referrer,
-      ipHash,
-    });
-
-    return NextResponse.json({
-      success: true,
-      isBot: botDetection.isBot,
-      botType: botDetection.isGoodBot ? "good" : "unknown",
-    });
+    return NextResponse.json({ success: true });
   } catch (error) {
     console.error("Analytics tracking error:", error);
     return NextResponse.json(
-      { error: "Failed to track session" },
+      { error: "Failed to track view" },
       { status: 500 }
     );
   }

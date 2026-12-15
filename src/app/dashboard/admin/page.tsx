@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
-import { Users, Eye, Bot, TrendingUp, ArrowLeft } from "lucide-react";
+import { Users, Eye, Bot, Clock, ArrowLeft } from "lucide-react";
 import { getAdminAnalytics, getBotTraffic } from "@/lib/analytics/queries";
 import { StatsCard } from "@/components/analytics/stats-card";
 import Link from "next/link";
@@ -26,9 +26,7 @@ export default async function AdminAnalyticsPage() {
   const analytics = await getAdminAnalytics(30);
   const botTraffic = await getBotTraffic(30);
 
-  const botPercentage = analytics.totalViews > 0
-    ? Math.round((analytics.botViews / analytics.totalViews) * 100)
-    : 0;
+  const busiestDay = Math.max(1, ...analytics.dailyViews.map((d) => d.views));
 
   return (
     <div className="max-w-7xl mx-auto px-6 py-8">
@@ -45,36 +43,62 @@ export default async function AdminAnalyticsPage() {
           Admin Analytics
         </h1>
         <p className="text-[var(--muted)]">
-          Site-wide metrics and insights for the last 30 days
+          Blog post views over the last 30 days. Visits by signed-in authors are not counted.
         </p>
       </div>
 
       {/* Stats Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
         <StatsCard
-          title="Total Views"
-          value={analytics.totalViews.toLocaleString()}
-          subtitle="All page views"
+          title="Views"
+          value={analytics.views.toLocaleString()}
+          subtitle="By people, bots excluded"
           icon={<Eye className="w-5 h-5" />}
         />
         <StatsCard
-          title="Human Visitors"
-          value={analytics.humanViews.toLocaleString()}
-          subtitle="Real users"
+          title="Unique Readers"
+          value={analytics.uniqueReaders.toLocaleString()}
+          subtitle="Counted per browser"
           icon={<Users className="w-5 h-5" />}
         />
         <StatsCard
-          title="Bot Traffic"
-          value={analytics.botViews.toLocaleString()}
-          subtitle={`${botPercentage}% of total`}
-          icon={<Bot className="w-5 h-5" />}
+          title="Average Time"
+          value={formatSeconds(analytics.avgTime)}
+          subtitle="With the post on screen"
+          icon={<Clock className="w-5 h-5" />}
         />
         <StatsCard
-          title="Unique Visitors"
-          value={analytics.uniqueVisitors.toLocaleString()}
-          subtitle="By session"
-          icon={<TrendingUp className="w-5 h-5" />}
+          title="Bot Views"
+          value={analytics.botViews.toLocaleString()}
+          subtitle="Not included in views"
+          icon={<Bot className="w-5 h-5" />}
         />
+      </div>
+
+      {/* Views per day */}
+      <div className="mb-8">
+        <h2 className="text-2xl font-bold tracking-tight mb-4">Views per day</h2>
+        <div className="glass-card p-6">
+          <div className="flex items-end gap-1 h-32">
+            {analytics.dailyViews.map((d) => (
+              <div
+                key={d.date}
+                title={`${d.date}: ${d.views} views`}
+                className="flex-1 rounded-t bg-[var(--accent)]"
+                style={{
+                  height: `${(d.views / busiestDay) * 100}%`,
+                  minHeight: 2,
+                  opacity: d.views ? 1 : 0.25,
+                }}
+              />
+            ))}
+          </div>
+          <div className="flex justify-between mt-2 text-xs font-mono text-[var(--muted)]">
+            <span>{analytics.dailyViews[0]?.date}</span>
+            <span>Busiest day: {Math.max(0, ...analytics.dailyViews.map((d) => d.views))}</span>
+            <span>{analytics.dailyViews.at(-1)?.date} (UTC)</span>
+          </div>
+        </div>
       </div>
 
       {/* Top Posts */}
@@ -86,16 +110,13 @@ export default async function AdminAnalyticsPage() {
               <tr>
                 <th className="text-left px-6 py-3 text-sm font-semibold">Post</th>
                 <th className="text-right px-6 py-3 text-sm font-semibold">Views</th>
+                <th className="text-right px-6 py-3 text-sm font-semibold">Readers</th>
                 <th className="text-right px-6 py-3 text-sm font-semibold">Avg. Time</th>
+                <th className="text-right px-6 py-3 text-sm font-semibold">Avg. Scroll</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border)]">
-              {analytics.topPosts.map((post) => {
-                const avgTime = post.totalTime && post.views
-                  ? Math.round(Number(post.totalTime) / Number(post.views))
-                  : 0;
-
-                return (
+              {analytics.topPosts.map((post) => (
                   <tr key={post.postId} className="hover:bg-[var(--surface)] transition-colors">
                     <td className="px-6 py-4">
                       {post.postSlug ? (
@@ -112,48 +133,40 @@ export default async function AdminAnalyticsPage() {
                     <td className="px-6 py-4 text-right font-mono">
                       {Number(post.views).toLocaleString()}
                     </td>
+                    <td className="px-6 py-4 text-right font-mono">
+                      {post.uniqueReaders.toLocaleString()}
+                    </td>
                     <td className="px-6 py-4 text-right text-[var(--muted)]">
-                      {formatSeconds(avgTime)}
+                      {formatSeconds(Math.round(Number(post.avgTime ?? 0)))}
+                    </td>
+                    <td className="px-6 py-4 text-right text-[var(--muted)]">
+                      {Math.round(Number(post.avgScroll ?? 0))}%
                     </td>
                   </tr>
-                );
-              })}
+              ))}
             </tbody>
           </table>
         </div>
       </div>
 
-      {/* Top Referrers */}
-      {analytics.topReferrers.length > 0 && (
+      {/* Where readers come from */}
+      {analytics.topSources.length > 0 && (
         <div className="mb-8">
-          <h2 className="text-2xl font-bold tracking-tight mb-4">Top Referrers</h2>
+          <h2 className="text-2xl font-bold tracking-tight mb-4">Where readers come from</h2>
           <div className="glass-card overflow-hidden">
             <table className="w-full">
               <thead className="bg-[var(--surface)] border-b border-[var(--border)]">
                 <tr>
                   <th className="text-left px-6 py-3 text-sm font-semibold">Source</th>
-                  <th className="text-right px-6 py-3 text-sm font-semibold">Visits</th>
+                  <th className="text-right px-6 py-3 text-sm font-semibold">Views</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border)]">
-                {analytics.topReferrers.map((ref, index) => (
-                  <tr key={index} className="hover:bg-[var(--surface)] transition-colors">
-                    <td className="px-6 py-4 font-mono text-sm">
-                      {ref.referrer ? (
-                        <a
-                          href={ref.referrer}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="hover:text-[var(--accent)] transition-colors truncate block max-w-md"
-                        >
-                          {ref.referrer}
-                        </a>
-                      ) : (
-                        <span className="text-[var(--muted)]">Direct</span>
-                      )}
-                    </td>
+                {analytics.topSources.map(({ source, views }) => (
+                  <tr key={source} className="hover:bg-[var(--surface)] transition-colors">
+                    <td className="px-6 py-4 font-mono text-sm break-all">{source}</td>
                     <td className="px-6 py-4 text-right font-mono">
-                      {Number(ref.count).toLocaleString()}
+                      {views.toLocaleString()}
                     </td>
                   </tr>
                 ))}

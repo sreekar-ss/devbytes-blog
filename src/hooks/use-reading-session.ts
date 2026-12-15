@@ -1,196 +1,121 @@
 "use client";
 
-import { useState, useEffect, useRef, useCallback } from "react";
-import { useSession } from "next-auth/react";
-import { getOrCreateSessionId, hasOptedOutOfTracking } from "@/lib/analytics/session";
+import { useEffect } from "react";
+import {
+  generateSessionId,
+  getOrCreateSessionId,
+  hasOptedOutOfTracking,
+} from "@/lib/analytics/session";
 
-export interface ReadingSessionData {
-  postSlug: string;
-  postId: string;
-  startTime: number;
-  scrollDepth: number;
-  timeSpent: number;
+const TRACK_URL = "/api/analytics/track";
+/** A visit counts as a view once the post has been on screen this long. */
+const MIN_VIEW_MS = 1000;
+
+/** Where the reader came from: a ?utm_source= tag wins, then an outside site. */
+function getSource(): string | null {
+  const utm = new URLSearchParams(window.location.search).get("utm_source");
+  if (utm) return utm.trim().toLowerCase().slice(0, 100) || null;
+
+  try {
+    const { hostname } = new URL(document.referrer);
+    if (!hostname || hostname === window.location.hostname) return null;
+    return hostname.replace(/^www\./, "");
+  } catch {
+    return null; // No referrer: a direct visit
+  }
 }
 
-export function useReadingSession(postSlug: string, postId: string) {
-  const { data: session } = useSession();
-  const [sessionData, setSessionData] = useState<ReadingSessionData>({
-    postSlug,
-    postId,
-    startTime: Date.now(),
-    scrollDepth: 0,
-    timeSpent: 0,
-  });
-  
-  const sessionIdRef = useRef<string | null>(null);
-  const scrollDepthRef = useRef<number>(0);
-  const lastUpdateRef = useRef<number>(Date.now());
-  const updateTimerRef = useRef<NodeJS.Timeout | null>(null);
-  const startTimeRef = useRef<number>(Date.now());
-  const timeSpentRef = useRef<number>(0);
-  const hasSentDataRef = useRef<boolean>(false);
-
-  // Initialize session ID
+/**
+ * Records one view per visit to a post, with active reading time and scroll depth.
+ *
+ * Every report carries the same viewId, so the server updates one row instead of
+ * adding a row per report. Reports go out after MIN_VIEW_MS and again whenever the
+ * page is hidden. Phones often never fire `beforeunload`, so it is not used.
+ */
+export function useReadingSession(postId: string) {
   useEffect(() => {
-    if (!hasOptedOutOfTracking()) {
-      sessionIdRef.current = getOrCreateSessionId();
-    }
-  }, []);
+    if (hasOptedOutOfTracking()) return;
 
-  // Track scroll depth
-  const updateScrollDepth = useCallback(() => {
-    const windowHeight = window.innerHeight;
-    const documentHeight = document.documentElement.scrollHeight;
-    const scrollTop = window.scrollY;
-    const scrollPercent = Math.round(
-      ((scrollTop + windowHeight) / documentHeight) * 100
-    );
-    
-    const newDepth = Math.min(100, Math.max(scrollDepthRef.current, scrollPercent));
-    
-    if (newDepth !== scrollDepthRef.current) {
-      scrollDepthRef.current = newDepth;
-      setSessionData((prev) => ({
-        ...prev,
-        scrollDepth: newDepth,
-      }));
-    }
-  }, []);
+    const viewId = generateSessionId();
+    const sessionId = getOrCreateSessionId();
+    const source = getSource();
+    let activeMs = 0;
+    let visibleSince: number | null = document.hidden ? null : performance.now();
+    let scrollDepth = 0;
+    let firstReport: ReturnType<typeof setTimeout> | undefined;
 
-  // Update time spent
-  const updateTimeSpent = useCallback(() => {
-    const now = Date.now();
-    const elapsed = now - lastUpdateRef.current;
-    
-    timeSpentRef.current += elapsed;
-    
-    setSessionData((prev) => ({
-      ...prev,
-      timeSpent: timeSpentRef.current,
-    }));
-    
-    lastUpdateRef.current = now;
-  }, []);
-
-  // Debounced update function
-  const scheduleUpdate = useCallback(() => {
-    if (updateTimerRef.current) {
-      clearTimeout(updateTimerRef.current);
-    }
-    
-    updateTimerRef.current = setTimeout(() => {
-      updateScrollDepth();
-      updateTimeSpent();
-    }, 2000); // Update every 2 seconds
-  }, [updateScrollDepth, updateTimeSpent]);
-
-  // Track scroll events
-  useEffect(() => {
-    const handleScroll = () => {
-      scheduleUpdate();
+    const updateScrollDepth = () => {
+      const { scrollHeight } = document.documentElement;
+      if (!scrollHeight) return;
+      const seen = ((window.scrollY + window.innerHeight) / scrollHeight) * 100;
+      scrollDepth = Math.min(100, Math.max(scrollDepth, Math.round(seen)));
     };
 
-    window.addEventListener("scroll", handleScroll, { passive: true });
-    
-    // Initial scroll depth check
-    updateScrollDepth();
+    const getActiveMs = () =>
+      activeMs + (visibleSince === null ? 0 : performance.now() - visibleSince);
 
-    return () => {
-      window.removeEventListener("scroll", handleScroll);
-      if (updateTimerRef.current) {
-        clearTimeout(updateTimerRef.current);
-      }
-    };
-  }, [scheduleUpdate, updateScrollDepth]);
+    const report = () => {
+      const total = getActiveMs();
+      if (total < MIN_VIEW_MS) return;
 
-  // Track visibility changes
-  useEffect(() => {
-    const handleVisibilityChange = () => {
-      if (document.hidden) {
-        // Page is hidden, update time spent
-        updateTimeSpent();
-      } else {
-        // Page is visible again, reset last update time
-        lastUpdateRef.current = Date.now();
-      }
-    };
-
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-
-    return () => {
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
-    };
-  }, [updateTimeSpent]);
-
-  // Send tracking data to API
-  const sendTrackingData = useCallback(async () => {
-    if (hasOptedOutOfTracking() || !sessionIdRef.current || hasSentDataRef.current) {
-      return;
-    }
-
-    // Mark as sent to prevent duplicate sends
-    hasSentDataRef.current = true;
-
-    // Final update before sending
-    const now = Date.now();
-    const finalTimeSpent = timeSpentRef.current + (now - lastUpdateRef.current);
-
-    const data = {
-      postId,
-      postSlug,
-      sessionId: sessionIdRef.current,
-      userId: session?.user?.id || null,
-      startedAt: new Date(startTimeRef.current),
-      timeSpent: Math.round(finalTimeSpent / 1000), // Convert to seconds
-      scrollDepth: scrollDepthRef.current,
-      hasJavaScript: true,
-    };
-
-    try {
-      // Use sendBeacon for reliable delivery on page unload
-      if (navigator.sendBeacon) {
-        const blob = new Blob([JSON.stringify(data)], {
-          type: "application/json",
-        });
-        navigator.sendBeacon("/api/analytics/track", blob);
-      } else {
-        // Fallback to fetch
-        await fetch("/api/analytics/track", {
+      const body = JSON.stringify({
+        viewId,
+        postId,
+        sessionId,
+        source,
+        timeSpent: Math.round(total / 1000), // seconds
+        scrollDepth,
+      });
+      const isQueued = navigator.sendBeacon?.(
+        TRACK_URL,
+        new Blob([body], { type: "application/json" })
+      );
+      if (!isQueued) {
+        fetch(TRACK_URL, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(data),
+          body,
           keepalive: true,
-        });
+        }).catch(() => {});
       }
-    } catch (error) {
-      console.error("Failed to send tracking data:", error);
-    }
-    
-    // Reset flag after a delay to allow periodic updates
-    setTimeout(() => {
-      hasSentDataRef.current = false;
-    }, 5000);
-  }, [session?.user?.id, postId, postSlug]);
-
-  // Send data on unmount or page unload
-  useEffect(() => {
-    const handleBeforeUnload = () => {
-      hasSentDataRef.current = false; // Allow final send
-      sendTrackingData();
     };
 
-    window.addEventListener("beforeunload", handleBeforeUnload);
+    const scheduleFirstReport = () => {
+      clearTimeout(firstReport);
+      const wait = MIN_VIEW_MS - getActiveMs();
+      if (wait > 0) firstReport = setTimeout(report, wait + 50);
+    };
+
+    const pause = () => {
+      if (visibleSince === null) return;
+      activeMs = getActiveMs();
+      visibleSince = null;
+      clearTimeout(firstReport);
+      report();
+    };
+
+    const resume = () => {
+      if (visibleSince !== null || document.hidden) return;
+      visibleSince = performance.now();
+      scheduleFirstReport();
+    };
+
+    const onVisibilityChange = () => (document.hidden ? pause() : resume());
+
+    updateScrollDepth();
+    if (visibleSince !== null) scheduleFirstReport();
+
+    window.addEventListener("scroll", updateScrollDepth, { passive: true });
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("pagehide", pause);
+    window.addEventListener("pageshow", resume);
 
     return () => {
-      window.removeEventListener("beforeunload", handleBeforeUnload);
-      hasSentDataRef.current = false; // Allow final send
-      sendTrackingData();
+      window.removeEventListener("scroll", updateScrollDepth);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("pagehide", pause);
+      window.removeEventListener("pageshow", resume);
+      pause();
     };
-  }, [sendTrackingData]);
-
-  return {
-    sessionData,
-    sessionId: sessionIdRef.current,
-    isTracking: !hasOptedOutOfTracking(),
-  };
+  }, [postId]);
 }

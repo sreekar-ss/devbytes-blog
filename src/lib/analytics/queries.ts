@@ -4,7 +4,8 @@
 
 import { db } from "@/lib/db";
 import { readingSessions, analyticsEvents, posts, users } from "@/lib/db/schema";
-import { eq, and, desc, sql, gte, count, sum } from "drizzle-orm";
+import { eq, and, avg, countDistinct, desc, isNull, notLike, sql, gte, count, sum } from "drizzle-orm";
+import { siteConfig } from "@/lib/utils";
 
 /**
  * Get user reading statistics
@@ -65,7 +66,7 @@ export async function getUserReadingHistory(userId: string, days: number = 30) {
 
   const sessions = await db
     .select({
-      date: sql<string>`date(${readingSessions.startedAt} / 1000, 'unixepoch')`,
+      date: sql<string>`date(${readingSessions.startedAt}, 'unixepoch')`,
       timeSpent: sum(readingSessions.timeSpent),
       sessionCount: count(),
     })
@@ -77,107 +78,96 @@ export async function getUserReadingHistory(userId: string, days: number = 30) {
         gte(readingSessions.startedAt, startDate)
       )
     )
-    .groupBy(sql`date(${readingSessions.startedAt} / 1000, 'unixepoch')`)
-    .orderBy(sql`date(${readingSessions.startedAt} / 1000, 'unixepoch')`);
+    .groupBy(sql`date(${readingSessions.startedAt}, 'unixepoch')`)
+    .orderBy(sql`date(${readingSessions.startedAt}, 'unixepoch')`);
 
   return sessions;
 }
 
 /**
  * Get admin analytics - site-wide metrics
+ *
+ * Only blog authors can sign in, so views by signed-in people are left out:
+ * otherwise your own visits would count as readers.
  */
 export async function getAdminAnalytics(days: number = 30) {
   const startDate = new Date();
   startDate.setDate(startDate.getDate() - days);
 
-  // Total page views
-  const totalViewsResult = await db
-    .select({ count: count() })
-    .from(readingSessions)
-    .where(gte(readingSessions.startedAt, startDate));
+  const inRange = and(
+    gte(readingSessions.startedAt, startDate),
+    isNull(readingSessions.userId)
+  );
+  const byReaders = and(inRange, eq(readingSessions.isBot, false));
+  const day = sql<string>`date(${readingSessions.startedAt}, 'unixepoch')`;
 
-  const totalViews = totalViewsResult[0]?.count || 0;
-
-  // Human vs bot traffic
-  const trafficBreakdown = await db
+  const [readers] = await db
     .select({
-      isBot: readingSessions.isBot,
-      count: count(),
+      views: count(),
+      uniqueReaders: countDistinct(readingSessions.sessionId),
+      avgTime: avg(readingSessions.timeSpent),
     })
     .from(readingSessions)
-    .where(gte(readingSessions.startedAt, startDate))
-    .groupBy(readingSessions.isBot);
+    .where(byReaders);
 
-  const humanViews = trafficBreakdown.find((t) => !t.isBot)?.count || 0;
-  const botViews = trafficBreakdown.find((t) => t.isBot)?.count || 0;
+  const [bots] = await db
+    .select({ views: count() })
+    .from(readingSessions)
+    .where(and(inRange, eq(readingSessions.isBot, true)));
 
-  // Unique visitors (by session ID)
-  const uniqueVisitorsResult = await db
-    .select({ count: count() })
-    .from(
-      db
-        .selectDistinct({ sessionId: readingSessions.sessionId })
-        .from(readingSessions)
-        .where(and(gte(readingSessions.startedAt, startDate), eq(readingSessions.isBot, false)))
-        .as("unique_sessions")
-    );
-
-  const uniqueVisitors = uniqueVisitorsResult[0]?.count || 0;
-
-  // Top posts by views
   const topPosts = await db
     .select({
       postId: readingSessions.postId,
       postTitle: posts.title,
       postSlug: posts.slug,
       views: count(),
-      totalTime: sum(readingSessions.timeSpent),
+      uniqueReaders: countDistinct(readingSessions.sessionId),
+      avgTime: avg(readingSessions.timeSpent),
+      avgScroll: avg(readingSessions.scrollDepth),
     })
     .from(readingSessions)
     .leftJoin(posts, eq(readingSessions.postId, posts.id))
-    .where(and(gte(readingSessions.startedAt, startDate), eq(readingSessions.isBot, false)))
+    .where(byReaders)
     .groupBy(readingSessions.postId, posts.title, posts.slug)
     .orderBy(desc(count()))
     .limit(10);
 
-  // Traffic over time (daily)
-  const dailyTraffic = await db
-    .select({
-      date: sql<string>`date(${readingSessions.startedAt} / 1000, 'unixepoch')`,
-      humanViews: sql<number>`sum(case when ${readingSessions.isBot} = 0 then 1 else 0 end)`,
-      botViews: sql<number>`sum(case when ${readingSessions.isBot} = 1 then 1 else 0 end)`,
-    })
+  const viewsByDay = await db
+    .select({ date: day, views: count() })
     .from(readingSessions)
-    .where(gte(readingSessions.startedAt, startDate))
-    .groupBy(sql`date(${readingSessions.startedAt} / 1000, 'unixepoch')`)
-    .orderBy(sql`date(${readingSessions.startedAt} / 1000, 'unixepoch')`);
+    .where(byReaders)
+    .groupBy(day);
 
-  // Top referrers
-  const topReferrers = await db
-    .select({
-      referrer: readingSessions.referrer,
-      count: count(),
-    })
+  // Days without views have no row, so fill them in with 0
+  const found = new Map(viewsByDay.map((d) => [d.date, d.views]));
+  const dailyViews = Array.from({ length: days }, (_, i) => {
+    const date = new Date(Date.now() - (days - 1 - i) * 86_400_000)
+      .toISOString()
+      .slice(0, 10);
+    return { date, views: found.get(date) ?? 0 };
+  });
+
+  // Older rows hold this site's own address as the referrer: not a real source
+  const ownSite = new URL(siteConfig.url).hostname.replace(/^www\./, "");
+  const source = sql<string>`coalesce(${readingSessions.referrer}, 'Direct or unknown')`;
+  const topSources = await db
+    .select({ source, views: count() })
     .from(readingSessions)
     .where(
-      and(
-        gte(readingSessions.startedAt, startDate),
-        eq(readingSessions.isBot, false),
-        sql`${readingSessions.referrer} IS NOT NULL AND ${readingSessions.referrer} != ''`
-      )
+      and(byReaders, notLike(source, `%${ownSite}%`))
     )
-    .groupBy(readingSessions.referrer)
+    .groupBy(source)
     .orderBy(desc(count()))
     .limit(10);
 
   return {
-    totalViews,
-    humanViews,
-    botViews,
-    uniqueVisitors,
+    views: readers.views,
+    uniqueReaders: readers.uniqueReaders,
+    avgTime: Math.round(Number(readers.avgTime ?? 0)),
+    botViews: bots.views,
     topPosts,
-    dailyTraffic,
-    topReferrers,
+    dailyViews,
+    topSources,
   };
 }
 

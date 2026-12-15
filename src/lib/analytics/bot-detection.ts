@@ -94,19 +94,19 @@ export function isGoodBot(userAgent: string): boolean {
  * Detect bot based on behavioral signals
  */
 export interface BehavioralSignals {
-  timeSpent?: number; // milliseconds
+  timeSpent?: number; // seconds
   scrollDepth?: number; // percentage 0-100
   hasJavaScript?: boolean; // did client-side JS execute?
 }
 
 export function isBotBehavior(signals: BehavioralSignals): boolean {
-  // Very fast page loads (< 100ms) suggest automated access
-  if (signals.timeSpent !== undefined && signals.timeSpent < 100) {
+  // The tracker only reports views of a second or more
+  if (signals.timeSpent !== undefined && signals.timeSpent < 1) {
     return true;
   }
   
   // No scroll activity on long content suggests bot
-  if (signals.scrollDepth !== undefined && signals.scrollDepth === 0 && signals.timeSpent && signals.timeSpent > 1000) {
+  if (signals.scrollDepth !== undefined && signals.scrollDepth === 0 && signals.timeSpent && signals.timeSpent > 1) {
     return true;
   }
   
