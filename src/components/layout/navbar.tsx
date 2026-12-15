@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useSession } from "next-auth/react";
+import { authClient } from "@/lib/auth-client";
 import { ThemeToggle } from "./theme-toggle";
 import { Menu, X } from "lucide-react";
 import { useState } from "react";
@@ -10,7 +10,13 @@ import { siteConfig } from "@/lib/utils";
 
 export function Navbar() {
   const pathname = usePathname();
-  const { data: session } = useSession();
+  const { data: session } = authClient.useSession();
+  // Only changes which link is shown. The server decides what each role can open.
+  const role = (session?.user as { role?: string } | undefined)?.role;
+  const home =
+    role === "author" || role === "admin"
+      ? { href: "/dashboard", label: "Dashboard" }
+      : { href: "/account", label: "Account" };
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const links = [
@@ -54,10 +60,10 @@ export function Navbar() {
           <ThemeToggle />
           {session ? (
             <Link
-              href="/dashboard"
+              href={home.href}
               className="px-4 py-2 rounded-lg text-sm font-semibold bg-gradient-to-r from-blue-600 to-fuchsia-500 text-white hover:opacity-90 transition-opacity"
             >
-              Dashboard
+              {home.label}
             </Link>
           ) : (
             <Link
@@ -98,11 +104,11 @@ export function Navbar() {
             <ThemeToggle />
             {session ? (
               <Link
-                href="/dashboard"
+                href={home.href}
                 onClick={() => setMobileOpen(false)}
                 className="px-4 py-2 rounded-lg text-sm font-semibold bg-gradient-to-r from-blue-600 to-fuchsia-500 text-white"
               >
-                Dashboard
+                {home.label}
               </Link>
             ) : (
               <Link

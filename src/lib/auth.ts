@@ -1,99 +1,155 @@
-import NextAuth from "next-auth";
-import GitHub from "next-auth/providers/github";
+import { randomBytes } from "crypto";
+import { betterAuth } from "better-auth";
+import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { and, eq, inArray, notExists, sql } from "drizzle-orm";
 import { db } from "./db";
-import { users } from "./db/schema";
-import { eq } from "drizzle-orm";
-import { randomUUID } from "crypto";
+import { accounts, rateLimits, sessions, users, verifications } from "./db/schema";
+import { isEmailConfigured, sendActionEmail } from "./email";
+import { siteConfig } from "./utils";
 
-export const { handlers, auth, signIn, signOut } = NextAuth({
-  providers: [
-    GitHub({
-      clientId: process.env.AUTH_GITHUB_ID,
-      clientSecret: process.env.AUTH_GITHUB_SECRET,
+const siteHost = new URL(siteConfig.url).hostname.replace(/^www\./, "");
+
+const { AUTH_GITHUB_ID, AUTH_GITHUB_SECRET, AUTH_GOOGLE_ID, AUTH_GOOGLE_SECRET } =
+  process.env;
+
+/** Which sign-in methods have their settings in place. */
+export const signInMethods = {
+  email: isEmailConfigured,
+  github: Boolean(AUTH_GITHUB_ID && AUTH_GITHUB_SECRET),
+  google: Boolean(AUTH_GOOGLE_ID && AUTH_GOOGLE_SECRET),
+};
+
+/**
+ * Authors from before reader accounts have a user row but no linked login. The
+ * first time one signs in with GitHub, connect them by GitHub username, as the old
+ * login did. Afterwards GitHub's permanent account id is used, never the name.
+ */
+async function connectExistingAuthor(profile: { id: string | number; login: string }) {
+  const [author] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(
+      and(
+        sql`lower(${users.githubUsername}) = ${profile.login.toLowerCase()}`,
+        inArray(users.role, ["author", "admin"]),
+        notExists(
+          db
+            .select({ one: sql`1` })
+            .from(accounts)
+            .where(eq(accounts.userId, users.id))
+        )
+      )
+    );
+  if (!author) return;
+
+  const now = new Date();
+  await db
+    .insert(accounts)
+    .values({
+      id: crypto.randomUUID(),
+      userId: author.id,
+      providerId: "github",
+      accountId: String(profile.id),
+      createdAt: now,
+      updatedAt: now,
+    })
+    .onConflictDoNothing();
+}
+
+export const auth = betterAuth({
+  appName: siteConfig.name,
+  secret: process.env.BETTER_AUTH_SECRET ?? process.env.AUTH_SECRET,
+  // Links in emails are built from the address in use, so only known hosts count
+  baseURL: {
+    allowedHosts: [
+      siteHost,
+      `www.${siteHost}`,
+      ...(process.env.VERCEL_URL ? [process.env.VERCEL_URL] : []),
+      ...(process.env.VERCEL_BRANCH_URL ? [process.env.VERCEL_BRANCH_URL] : []),
+      ...(process.env.VERCEL ? [] : ["localhost:*"]),
+    ],
+    protocol: process.env.VERCEL ? "https" : "auto",
+  },
+  database: drizzleAdapter(db, {
+    provider: "sqlite",
+    schema: {
+      user: users,
+      session: sessions,
+      account: accounts,
+      verification: verifications,
+      rateLimit: rateLimits,
+    },
+  }),
+  user: {
+    additionalFields: {
+      // input: false means nobody can set these through sign-up
+      role: { type: "string", required: false, input: false },
+      githubUsername: { type: "string", required: false, input: false },
+      bio: { type: "string", required: false, input: false },
+    },
+  },
+  databaseHooks: {
+    user: {
+      create: {
+        before: async (user, ctx) => ({
+          data: {
+            ...user,
+            name: user.name.trim().slice(0, 100) || "Reader",
+            // Sign-up accepts any image address, so keep only ones from Google or GitHub
+            image: ctx?.path === "/sign-up/email" ? null : user.image,
+            role: "reader",
+            githubUsername: `reader-${randomBytes(6).toString("hex")}`,
+          },
+        }),
+      },
+    },
+  },
+  emailAndPassword: {
+    enabled: isEmailConfigured,
+    requireEmailVerification: true,
+    minPasswordLength: 10,
+    revokeSessionsOnPasswordReset: true,
+    sendResetPassword: async ({ user, url }) =>
+      sendActionEmail({
+        to: user.email,
+        subject: `Reset your ${siteConfig.name} password`,
+        intro: "Use this button to choose a new password. The link works for 1 hour.",
+        buttonLabel: "Reset password",
+        url,
+        outro: "If you didn't ask for this, you can ignore this email. Your password stays the same.",
+      }),
+  },
+  emailVerification: {
+    sendOnSignIn: true,
+    autoSignInAfterVerification: true,
+    sendVerificationEmail: async ({ user, url }) =>
+      sendActionEmail({
+        to: user.email,
+        subject: `Confirm your email for ${siteConfig.name}`,
+        intro: "Confirm your email address to finish creating your account. The link works for 1 hour.",
+        buttonLabel: "Confirm email",
+        url,
+        outro: "If you didn't create an account, you can ignore this email.",
+      }),
+  },
+  socialProviders: {
+    ...(signInMethods.github && {
+      github: {
+        clientId: AUTH_GITHUB_ID!,
+        clientSecret: AUTH_GITHUB_SECRET!,
+        mapProfileToUser: async (profile) => {
+          await connectExistingAuthor(profile);
+          return {};
+        },
+      },
     }),
-  ],
-  callbacks: {
-    async signIn({ user, profile }) {
-      const githubUsername = (profile as { login?: string })?.login;
-      if (!githubUsername) return false;
-
-      const allowedAuthors = (process.env.ALLOWED_AUTHORS || "")
-        .split(",")
-        .map((s) => s.trim().toLowerCase());
-
-      if (
-        allowedAuthors.length > 0 &&
-        allowedAuthors[0] !== "" &&
-        !allowedAuthors.includes(githubUsername.toLowerCase())
-      ) {
-        return false;
-      }
-
-      const existingUsers = await db
-        .select()
-        .from(users)
-        .where(eq(users.githubUsername, githubUsername));
-
-      const existingUser = existingUsers[0];
-
-      if (!existingUser) {
-        await db.insert(users).values({
-          id: randomUUID(),
-          name: user.name || githubUsername,
-          email: user.email || `${githubUsername}@github.com`,
-          image: user.image,
-          githubUsername,
-          role: "author",
-          createdAt: new Date(),
-        });
-      } else {
-        // Only update name/image if user hasn't customized them
-        const updates: Record<string, string | null> = {};
-        if (!existingUser.name || existingUser.name === existingUser.githubUsername) {
-          updates.name = user.name || existingUser.name;
-        }
-        if (!existingUser.image) {
-          updates.image = user.image || existingUser.image;
-        }
-        if (Object.keys(updates).length > 0) {
-          await db
-            .update(users)
-            .set(updates)
-            .where(eq(users.githubUsername, githubUsername));
-        }
-      }
-
-      return true;
-    },
-    async session({ session, token }) {
-      if (token.sub && session.user) {
-        const githubUsername = token.username as string;
-        const dbUsers = await db
-          .select()
-          .from(users)
-          .where(eq(users.githubUsername, githubUsername));
-
-        const dbUser = dbUsers[0];
-
-        if (dbUser) {
-          const u = session.user as unknown as Record<string, unknown>;
-          u.id = dbUser.id;
-          u.githubUsername = dbUser.githubUsername;
-          u.role = dbUser.role;
-          u.bio = dbUser.bio;
-        }
-      }
-      return session;
-    },
-    async jwt({ token, profile }) {
-      if (profile) {
-        token.username = (profile as { login?: string }).login;
-      }
-      return token;
-    },
+    ...(signInMethods.google && {
+      google: { clientId: AUTH_GOOGLE_ID!, clientSecret: AUTH_GOOGLE_SECRET! },
+    }),
   },
-  pages: {
-    signIn: "/auth/signin",
-    error: "/auth/error",
-  },
+  // Kept in the database because each server instance has its own memory
+  rateLimit: { enabled: process.env.NODE_ENV === "production", storage: "database" },
+  // Names are changed through our own form, which checks them
+  disabledPaths: ["/update-user"],
+  onAPIError: { errorURL: "/auth/error" },
 });

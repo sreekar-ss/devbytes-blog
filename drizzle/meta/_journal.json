@@ -15,6 +15,13 @@
       "when": 1771346477873,
       "tag": "0001_calm_leader",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797348557633,
+      "tag": "0002_reader_accounts",
+      "breakpoints": true
     }
   ]
 }

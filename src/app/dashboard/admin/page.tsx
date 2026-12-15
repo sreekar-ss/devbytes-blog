@@ -1,5 +1,4 @@
-import { redirect } from "next/navigation";
-import { auth } from "@/lib/auth";
+import { requireAdmin } from "@/lib/session";
 import { Users, Eye, Bot, Clock, ArrowLeft } from "lucide-react";
 import { getAdminAnalytics, getBotTraffic } from "@/lib/analytics/queries";
 import { StatsCard } from "@/components/analytics/stats-card";
@@ -11,17 +10,7 @@ export const metadata = {
 };
 
 export default async function AdminAnalyticsPage() {
-  const session = await auth();
-
-  // Check if user is admin
-  if (!session?.user?.id) {
-    redirect("/auth/signin");
-  }
-
-  const user = session.user as { role?: string };
-  if (user.role !== "admin") {
-    redirect("/dashboard");
-  }
+  await requireAdmin();
 
   const analytics = await getAdminAnalytics(30);
   const botTraffic = await getBotTraffic(30);
@@ -45,6 +34,12 @@ export default async function AdminAnalyticsPage() {
         <p className="text-[var(--muted)]">
           Blog post views over the last 30 days. Visits by signed-in authors are not counted.
         </p>
+        <Link
+          href="/dashboard/admin/people"
+          className="inline-block mt-4 text-sm font-medium text-[var(--accent)] hover:underline"
+        >
+          Manage people and authors
+        </Link>
       </div>
 
       {/* Stats Grid */}

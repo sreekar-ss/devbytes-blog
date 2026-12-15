@@ -1,5 +1,5 @@
 import { db } from "./db";
-import { posts, users, tags, postTags } from "./db/schema";
+import { accounts, posts, users, tags, postTags } from "./db/schema";
 import { eq, desc, and, like, inArray } from "drizzle-orm";
 
 export type PostWithAuthor = {
@@ -157,13 +157,28 @@ export async function getAllTags() {
   return db.select().from(tags);
 }
 
+/** An author's public profile. Readers have no public page. */
 export async function getAuthorByUsername(githubUsername: string) {
-  const results = await db
+  const [author] = await db
     .select()
     .from(users)
-    .where(eq(users.githubUsername, githubUsername));
+    .where(
+      and(
+        eq(users.githubUsername, githubUsername),
+        inArray(users.role, ["author", "admin"])
+      )
+    );
+  return author;
+}
 
-  return results[0] || undefined;
+/** Whether the author's handle is also their GitHub username. */
+export async function hasGithubProfile(userId: string): Promise<boolean> {
+  const linked = await db
+    .select({ providerId: accounts.providerId })
+    .from(accounts)
+    .where(eq(accounts.userId, userId));
+  // Authors from before reader accounts have no linked login until they sign in again
+  return linked.length === 0 || linked.some((a) => a.providerId === "github");
 }
 
 export async function getPostsByAuthorId(

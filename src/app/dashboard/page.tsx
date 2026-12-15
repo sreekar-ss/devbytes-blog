@@ -1,9 +1,8 @@
-import { auth } from "@/lib/auth";
-import { redirect } from "next/navigation";
+import { requireAuthor } from "@/lib/session";
 import Link from "next/link";
 import { Plus, FileText, Eye, EyeOff, Pencil, BarChart3, Shield, UserCircle } from "lucide-react";
 import { db } from "@/lib/db";
-import { posts, users } from "@/lib/db/schema";
+import { posts } from "@/lib/db/schema";
 import { eq, desc } from "drizzle-orm";
 import { formatDate } from "@/lib/utils";
 import { DifficultyBadge } from "@/components/blog/difficulty-badge";
@@ -14,20 +13,7 @@ export const metadata = {
 };
 
 export default async function DashboardPage() {
-  const session = await auth();
-  if (!session?.user) redirect("/auth/signin");
-
-  const sessionUser = session.user as Record<string, unknown>;
-  const githubUsername = sessionUser.githubUsername as string;
-
-  // Get user from DB
-  const dbUsers = await db
-    .select()
-    .from(users)
-    .where(eq(users.githubUsername, githubUsername));
-
-  const dbUser = dbUsers[0];
-  if (!dbUser) redirect("/auth/signin");
+  const dbUser = await requireAuthor();
 
   // Get user's posts
   const userPosts = await db

@@ -1,6 +1,5 @@
-import { redirect } from "next/navigation";
 import Link from "next/link";
-import { auth } from "@/lib/auth";
+import { requireAuthor } from "@/lib/session";
 import { Clock, BookOpen, TrendingUp, ArrowLeft } from "lucide-react";
 import { getUserReadingStats } from "@/lib/analytics/queries";
 import { StatsCard } from "@/components/analytics/stats-card";
@@ -12,13 +11,9 @@ export const metadata = {
 };
 
 export default async function StatsPage() {
-  const session = await auth();
+  const user = await requireAuthor();
 
-  if (!session?.user?.id) {
-    redirect("/auth/signin");
-  }
-
-  const stats = await getUserReadingStats(session.user.id);
+  const stats = await getUserReadingStats(user.id);
 
   return (
     <div className="max-w-6xl mx-auto px-6 py-8">

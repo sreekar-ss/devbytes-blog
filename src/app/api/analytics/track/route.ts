@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { and, eq, sql } from "drizzle-orm";
-import { auth } from "@/lib/auth";
+import { getCurrentUser } from "@/lib/session";
 import { db } from "@/lib/db";
 import { posts, readingSessions } from "@/lib/db/schema";
 import { detectBot } from "@/lib/analytics/bot-detection";
@@ -38,7 +38,7 @@ export async function POST(request: NextRequest) {
     const { isBot } = detectBot(userAgent, { timeSpent, scrollDepth });
 
     // Taken from the login cookie: an id in the request body could be faked
-    const session = await auth();
+    const user = await getCurrentUser();
     const now = new Date();
 
     // One row per view. Later reports of the same view only raise its numbers.
@@ -46,7 +46,7 @@ export async function POST(request: NextRequest) {
       .insert(readingSessions)
       .values({
         id: body.viewId,
-        userId: session?.user?.id ?? null,
+        userId: user?.id ?? null,
         postId: post.id,
         sessionId: body.sessionId,
         startedAt: new Date(now.getTime() - timeSpent * 1000),

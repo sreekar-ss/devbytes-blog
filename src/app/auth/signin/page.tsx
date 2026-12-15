@@ -1,61 +1,43 @@
-import { signIn } from "@/lib/auth";
-import { auth } from "@/lib/auth";
 import { redirect } from "next/navigation";
-import { Github } from "lucide-react";
+import { AuthLink, AuthShell } from "@/components/auth/auth-shell";
+import { SignInForm } from "@/components/auth/auth-forms";
+import { SocialButtons } from "@/components/auth/social-buttons";
+import { signInMethods } from "@/lib/auth";
+import { safePath } from "@/lib/safe-path";
+import { canWrite, getCurrentUser } from "@/lib/session";
 import { siteConfig } from "@/lib/utils";
 
-export const metadata = {
-  title: "Sign in",
-  description: `Sign in to ${siteConfig.name} to start writing.`,
-};
+export const metadata = { title: "Sign in", robots: { index: false } };
 
-export default async function SignInPage() {
-  const session = await auth();
-  if (session) redirect("/dashboard");
+type Props = { searchParams: Promise<{ next?: string }> };
+
+export default async function SignInPage({ searchParams }: Props) {
+  const user = await getCurrentUser();
+  if (user) redirect(canWrite(user) ? "/dashboard" : "/account");
+
+  const next = safePath((await searchParams).next);
+  const providers = (["google", "github"] as const).filter((p) => signInMethods[p]);
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[var(--background)]">
-      <div className="w-full max-w-md mx-auto px-6">
-        <div className="text-center mb-10">
-          <div className="inline-flex items-center gap-2 mb-6">
-            <div className="w-10 h-10 rounded-lg bg-gradient-to-br from-blue-600 to-fuchsia-500 flex items-center justify-center">
-              <span className="text-white font-mono font-bold text-lg">
-                {"</>"}
-              </span>
-            </div>
-            <span className="text-2xl font-medium tracking-tight">
-              {siteConfig.name}
-            </span>
-          </div>
-          <h1 className="text-3xl font-bold tracking-tight mb-3">
-            Welcome back
-          </h1>
-          <p className="text-[var(--muted)] text-lg">
-            Sign in with your GitHub account to start writing.
-          </p>
-        </div>
-
-        <form
-          action={async () => {
-            "use server";
-            await signIn("github", { redirectTo: "/dashboard" });
-          }}
-        >
-          <button
-            type="submit"
-            className="w-full flex items-center justify-center gap-3 px-6 py-4 bg-white text-black rounded-xl font-semibold text-lg hover:bg-gray-100 transition-all duration-200 cursor-pointer shadow-lg hover:shadow-xl"
-          >
-            <Github className="w-6 h-6" />
-            Continue with GitHub
-          </button>
-        </form>
-
-        <p className="text-center text-sm text-[var(--muted)] mt-8">
-          Only invited authors can sign in. Contact the admin if you need
-          access.
-        </p>
+    <AuthShell
+      title="Sign in"
+      description={`Welcome back to ${siteConfig.name}.`}
+      footer={
+        <>
+          New here?{" "}
+          <AuthLink href={`/auth/signup?next=${encodeURIComponent(next)}`}>Create an account</AuthLink>
+        </>
+      }
+    >
+      <div className="space-y-6">
+        <SocialButtons providers={providers} next={next} />
+        {signInMethods.email && (
+          <>
+            <p className="text-center text-sm text-[var(--muted)]">or use your email</p>
+            <SignInForm next={next} />
+          </>
+        )}
       </div>
-    </div>
+    </AuthShell>
   );
 }
-
